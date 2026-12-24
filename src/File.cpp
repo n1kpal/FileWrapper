@@ -147,13 +147,6 @@ File::~File() {
 }
 
 void File::reopen(const std::filesystem::path& p, DWORD access, DWORD creation) {
-    if (is_open() && this->path_ == p) {
-        LARGE_INTEGER zero{};
-        if (!SetFilePointerEx(this->h_, zero, nullptr, FILE_BEGIN)) {
-            throw_error(GetLastError());
-        }
-        return;
-    }
-    File f(open(p, access, creation));
-    this->swap(f);
+    close();
+    *this = File(open(p, access, creation));
 }
