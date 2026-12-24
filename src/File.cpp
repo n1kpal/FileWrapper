@@ -10,7 +10,9 @@ std::expected<File, std::error_code> File::try_open(const std::filesystem::path&
     if (handle == INVALID_HANDLE_VALUE) {
         return std::unexpected(std::error_code(static_cast<int>(GetLastError()), std::system_category()));
     } else {
-        return File(handle);
+        File f(handle);
+        f.path_ = p;
+        return f;
     }
 }
 
@@ -25,6 +27,7 @@ File File::open(const std::filesystem::path& p, DWORD access, DWORD creation) {
 
 File::File(File &&other) noexcept {
     std::swap(this->h_, other.h_);
+    std::swap(this->path_, other.path_);
 }
 
 File& File::operator=(File &&other) noexcept {
@@ -34,6 +37,11 @@ File& File::operator=(File &&other) noexcept {
             this->h_ = INVALID_HANDLE_VALUE;
         }
         std::swap(this->h_, other.h_);
+
+        if (this->path_ != "") {
+            this->path_ = "";
+        }
+        std::swap(this->path_, other.path_);
     }
 
     return *this;
@@ -41,6 +49,7 @@ File& File::operator=(File &&other) noexcept {
 
 void File::swap(File& other) noexcept {    
     std::swap(this->h_, other.h_);
+    std::swap(this->path_, other.path_);
 }
 
 bool File::is_open() const noexcept {
@@ -89,6 +98,11 @@ std::string File::read_all() const {
         throw_error(GetLastError());
     }
 
+    if (!SetFilePointerEx(this->h_, zero, nullptr, FILE_BEGIN)) {
+        SetFilePointerEx(this->h_, start, nullptr, FILE_BEGIN);
+        throw_error(GetLastError());
+    }
+
     DWORD cur;
     do {
         cur = 0;
@@ -119,6 +133,7 @@ void File::close() {
 
     HANDLE h = this->h_;
     h_ = INVALID_HANDLE_VALUE;
+    this->path_ = "";
 
     if (!CloseHandle(h)) {
         throw_error(GetLastError());
@@ -126,12 +141,19 @@ void File::close() {
 }
 
 File::~File() {
-    if (this->is_open()) {
-        CloseHandle(this->h_);
-    }
+    try {
+        this->close();
+    } catch(...) {}
 }
 
-void File::reopen(const std::filesystem::path& p, DWORD access) {
-    File f(open(p, access, OPEN_EXISTING));
+void File::reopen(const std::filesystem::path& p, DWORD access, DWORD creation) {
+    if (is_open() && this->path_ == p) {
+        LARGE_INTEGER zero{};
+        if (!SetFilePointerEx(this->h_, zero, nullptr, FILE_BEGIN)) {
+            throw_error(GetLastError());
+        }
+        return;
+    }
+    File f(open(p, access, creation));
     this->swap(f);
 }
